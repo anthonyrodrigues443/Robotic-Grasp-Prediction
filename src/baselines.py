@@ -120,6 +120,8 @@ class DepthAntipodalBaseline:
          to the gripper's range.
     """
 
+    # Known bug: the depth is in millimetres, so this is 0.02 mm and not 2 cm. Almost
+    # the whole table counts as the object, and the box does not follow the object.
     depth_margin: float = 0.02  # meters of clearance from background
     min_object_pixels: int = 500
     plate_height_px: float = 25.0  # median height of Cornell grasps

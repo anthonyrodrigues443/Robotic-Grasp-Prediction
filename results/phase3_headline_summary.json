@@ -4,9 +4,9 @@
   "phase_3_best_obj_wise_name": "E3.5_all_knobs",
   "gain_vs_P2_obj_wise_pp": 21.999999999999996,
   "data_multiplier": 3.925,
-  "lenz2014_object_wise": 0.739,
+  "lenz2014_object_wise": 0.756,
   "redmon2015_object_wise": 0.849,
-  "cao2023_sota_image_wise": 0.994,
+  "zhang_sun2023_image_wise": 0.994,
   "per_experiment_accuracy": {
     "E3.1_full_data": 0.73,
     "E3.2_rot_aug": 0.7,

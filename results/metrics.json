@@ -33,13 +33,13 @@
       }
     },
     "published_reference_points": {
-      "Lenz_2014_image_wise": 0.756,
-      "Lenz_2014_object_wise": 0.739,
+      "Lenz_2014_image_wise": 0.739,
+      "Lenz_2014_object_wise": 0.756,
       "Redmon_Angelova_2015_image_wise": 0.844,
       "Redmon_Angelova_2015_object_wise": 0.849,
       "GGCNN_Morrison_2018": 0.73,
-      "Bilateral_Cao_2023_image_wise": 0.994,
-      "Bilateral_Cao_2023_object_wise": 0.978
+      "Bilateral_Zhang_Sun_2023_image_wise": 0.994,
+      "Bilateral_Zhang_Sun_2023_object_wise": 0.978
     }
   },
   "phase_2": {

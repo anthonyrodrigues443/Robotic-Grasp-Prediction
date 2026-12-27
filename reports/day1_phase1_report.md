@@ -21,28 +21,30 @@ knows whether to optimise for localisation or for orientation.
    angle difference ≤ 30°. This dual-threshold is what makes the task hard:
    high IoU with wrong angle would crash the gripper, so the metric refuses
    to count it.
-2. **Lenz, Lee, Saxena — *Deep Learning for Detecting Robotic Grasps*, IJRR
-   2014** — first deep model on Cornell; reports 75.6% image-wise / 73.9%
+2. **Lenz, Lee, Saxena, *Deep Learning for Detecting Robotic Grasps*, IJRR
+   2014.** First deep model on Cornell. It reports 73.9% image-wise / 75.6%
    object-wise. Used here as the "what a deep model should clear" reference
    point.
 3. **Redmon & Angelova — *Real-Time Grasp Detection Using CNNs*, ICRA 2015** —
-   single-shot regression CNN, 84.4 / 84.9% at 13 ms. The original
+   single-shot regression CNN, 84.4 / 84.9% at 76 ms (13 frames per second). The original
    "you can predict grasp rectangle directly" paper. I'll replicate this as a
-   Phase 2 baseline because it's *small* enough to actually iterate on.
+   Phase 2 baseline because it's *small* enough to actually iterate on. (Their
+   best model, MultiGrasp, gets 88.0 / 87.1%. It can predict several grasps per
+   photo.)
 4. **Morrison et al. — *GG-CNN*, RSS 2018** — per-pixel grasp quality + angle
-   map; 73% at <20 ms. The architecture that exploits Cornell's multi-grasp
-   labels properly (every other paper above predicts one rectangle per
-   image).
-5. **Cao et al. — *Bilateral Cross-Modal Fusion Network*, PMC 2023** — 99.4 /
-   97.8% on Cornell, current SOTA. Used as the upper-bound reference; not
+   map at <20 ms. It trains on all of a photo's labelled grasps at once. The
+   73% image-wise and 69% object-wise usually quoted for it on Cornell are not in
+   this paper. They come from the same authors' 2019 journal paper.
+5. **Zhang & Sun, *Bilateral Cross-Modal Fusion Network*, Sensors 2023.** 99.4%
+   image-wise / 97.8% object-wise on Cornell. Used as the upper-bound reference; not
    something I'll replicate, but worth knowing how far off the ceiling lives.
 
 **How research influenced today's experiments:** Choosing Cornell over Jacquard
 or GraspNet-1B was a deliberate trade-off: Cornell is small enough (885
-images) to download, parse, and iterate on in one session, *and* every paper
-above benchmarks on it so the Phase 5 LLM head-to-head numbers will sit
+images) to download, parse, and iterate on in one session, *and* there are
+published scores on it, so the Phase 5 LLM head-to-head numbers will sit
 directly next to published reference points. The Jiang metric is locked
-because every paper above reports it — switching to anything else would make
+because those scores use it. Switching to anything else would make
 my comparison table incomparable to the literature.
 
 ## Dataset
@@ -73,9 +75,8 @@ later phases pull the rest in the background.
 I use the **object-wise** split for the test set rather than a random
 image-wise shuffle, because shuffling within the 300 images would leak
 object identity across train/test boundaries (Cornell groups objects by
-folder during collection). This is the harder, more honest setting — every
-test image's object was never seen during fitting. Phase 2 will report both
-splits.
+folder during collection). This is the more honest setting. No photo from
+the test folder is used for fitting. Phase 2 will report both splits.
 
 EDA highlights:
 - Positive grasps centre at (cx ≈ 296, cy ≈ 280) — almost exactly the image
@@ -104,10 +105,9 @@ Seed-controlled `np.random.default_rng(42)` so the number is reproducible.
 
 **Result:** 1.0 % accuracy. Median IoU 0.000. Median angle err 46°.
 
-**Interpretation:** I overestimated chance by an order of magnitude. The
-dual constraint (IoU AND angle) is much more punishing than I expected: each
-constraint alone is roughly a 25–30 % single-shot hit rate, and they multiply
-nearly independently down to ~1 %. This number is the *true* floor.
+**Interpretation:** I overestimated chance by an order of magnitude. Random
+boxes almost never overlap a labelled grasp enough: 1 of 100 did. The angle
+alone was right on 36 of 100. This number is the *true* floor.
 
 ### Experiment 1.2: Image-centre + median size, axis-aligned
 
@@ -146,13 +146,15 @@ nothing about gripper-aware grasping). Net ≈ B2.
 
 **Result:** **17.0 % accuracy.** Median IoU 0.159. Median angle err 37°.
 
-**Interpretation:** 4× better than B2 because the prediction *follows the
-object* instead of staying at a fixed point. The hypothesis was wrong about
-which channel wins, though — B3's median angle error is 37° (slightly above
-the 30° threshold), suggesting the 90° flip between cv2.minAreaRect's
-convention and the gripper convention is misfiring on a noticeable
-fraction of samples. Fixable in Phase 2; deliberately not fixing today
-because the *failure-mode decomposition* below is the more interesting
+**Interpretation:** 4× better than B2. **Later correction:** I first wrote that
+this is because the box follows the object. It does not. The depth is in
+millimetres and the limit (0.02) was meant as metres, so almost the whole table
+counts as the object. In all six example photos the box is in the same place.
+The hypothesis was wrong about which channel wins, though — B3's median angle
+error is 37° (slightly above the 30° threshold), suggesting the 90° flip between
+cv2.minAreaRect's convention and the gripper convention is misfiring on a
+noticeable fraction of samples. Fixable in Phase 2; deliberately not fixing
+today because the *failure-mode decomposition* below is the more interesting
 finding.
 
 ## Head-to-Head Comparison
@@ -164,21 +166,19 @@ finding.
 | 3 | B1 random rectangle | 1.0 % | 0.000 | 46.0° | 100 |
 
 For context, the *published* numbers from the references above (different
-data splits, but same metric): Lenz 2014 = 73.9 % object-wise, Redmon 2015 =
-84.9 %, GG-CNN 2018 = 73 %, Cao 2023 (current SOTA) = 97.8 % object-wise.
+data splits, but same metric): Lenz 2014 = 75.6 % object-wise, Redmon 2015 =
+84.9 %, GG-CNN 2018 = 69 % (73 % image-wise), Zhang & Sun 2023 = 97.8 % object-wise.
 **The CV-to-CNN gap is ~60 pp, much larger than the 16 pp chance-to-CV gap.**
 
 ## Key Findings
 
-1. **Headline — IoU localisation, not orientation, is the bottleneck of grasp
-   detection.** The failure-mode decomposition below shows that across *all
-   three baselines*, the dominant failure pattern is "angle is within 30°,
-   but IoU is too low". Even the dumb B2 baseline that always predicts
-   angle = 0° gets the orientation right (within 30° of some GT) **58 % of
-   the time**. The common framing — "deep nets learn to orient grippers" —
-   gets the difficulty backwards on Cornell. The orientation prior in the
-   data is huge; what the network actually has to learn is **which point on
-   the object's surface to grasp**.
+1. **Too little overlap is the bigger problem, but the angle is often wrong
+   too.** The table below shows that overlap was too low on 81 to 99 of the 100
+   photos. The angle was wrong on 47 to 64. Even the B2 baseline that always
+   predicts angle = 0° gets the angle right (within 30°) **53 % of the time**.
+   **Later correction:** I first wrote that "angle ok, IoU too low" was the most
+   common miss for all three baselines, and that the angle is the easy part. That
+   miss is only the most common one for B2. For B1 and B3 it is "both wrong".
 
 | failure mode | B1 random | B2 centre | B3 depth |
 |---|---:|---:|---:|
@@ -194,17 +194,16 @@ data splits, but same metric): Lenz 2014 = 73.9 % object-wise, Redmon 2015 =
    localises within ~50 px of *some* GT; what we need is within ~15 px of a
    specific GT to clear IoU > 0.25.
 
-3. **Antipodal physics buys 13 pp over the centring prior — but is still
-   60 pp short of any CNN.** B3 reads the object's actual extent from depth
-   and applies the antipodal-grasp principle (close across the narrow axis).
-   That principle is right (it's why robotics worked before deep learning),
-   but it ignores everything a CNN sees in the RGB channel: object texture
-   that signals fragility, handle locations, surface roughness, semantic
-   features ("this is a mug — grasp the handle, not the rim"). Phase 2's
-   CNN is essentially closing this 60 pp gap by learning to weight what
-   antipodal-from-depth can't see.
+3. **B3 scores 13 pp over the centring prior and about 59 pp under the first
+   deep model.** **Later correction:** I first gave antipodal physics the credit
+   for the 13 pp. But B3's box does not follow the object (see Experiment 1.3), so
+   this run does not test that idea.
 
 ## Error Analysis
+
+**Later correction:** these are the three reasons I gave at the time. The box is in
+the same place in all six photos of that picture, so none of them explains the
+misses.
 
 What the depth baseline gets wrong (from inspecting `phase1_depth_baseline_qualitative.png`):
 
@@ -252,7 +251,7 @@ all".
 - [2] Lenz, I., Lee, H., Saxena, A. *Deep Learning for Detecting Robotic Grasps.* IJRR 2014. https://www.cs.cornell.edu/~asaxena/papers/lenz_lee_saxena_deep_learning_grasping_ijrr2014.pdf
 - [3] Redmon, J., Angelova, A. *Real-Time Grasp Detection Using Convolutional Neural Networks.* ICRA 2015. arXiv:1412.3128
 - [4] Morrison, D., Corke, P., Leitner, J. *Closing the Loop for Robotic Grasping: A Real-time, Generative Grasp Synthesis Approach (GG-CNN).* RSS 2018.
-- [5] Cao, Z. et al. *Bilateral Cross-Modal Fusion Network for Robot Grasp Detection.* PMC10057080, 2023.
+- [5] Zhang, Q., Sun, X. *Bilateral Cross-Modal Fusion Network for Robot Grasp Detection.* Sensors 23(6):3340, 2023. PMC10057080.
 - [6] Depierre, A., Dellandréa, E., Chen, L. *Jacquard: A Large Scale Dataset for Robotic Grasp Detection.* arXiv:1803.11469, 2018.
 - [7] Kumra, S. et al. *GR-ConvNet v2: A Real-Time Multi-Grasp Detection Network for Robotic Grasping.* PMC9415764, 2022.
 - [8] dougsm/ggcnn (github) — Cornell PCD-to-depth preprocessing reference implementation.

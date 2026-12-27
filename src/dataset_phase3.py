@@ -15,16 +15,24 @@ Design notes:
     by ``_central_positive`` / multi-positive routing. Rotation is the right
     augmentation for grasp detection because (a) Cornell's tabletop has no
     canonical 'up' so the prior is rotation-invariant, and (b) the Phase-1
-    finding that *orientation* is *not* the hard part means we can rotate
+    finding that *orientation* is *not* the hard part (it later turned out to
+    hold for one of the three baselines only) means we can rotate
     freely without breaking the implicit angle prior — we want the model to
     *generalise* over orientation, not memorise the tabletop's narrow band.
+    Known bug: with rotation on, the labels are measured in the squeezed 224x224
+    photo, and ``decode_prediction`` treats them as not squeezed. So even a perfect
+    answer comes out with the wrong shape, and up to 8 degrees off. Every run with
+    rotation has this bug, and so does ``train.py``.
 
-  * **Depth-as-blue-channel** (Lenz 2014 trick): the depth value at each
+  * **Depth-as-blue-channel** (Redmon 2015 trick): the depth value at each
     pixel is normalised to [0, 1] using the *image's own* depth range
     (min-max), then substituted into the blue channel of the RGB image.
     This lets us keep ResNet-18 / ViT pretraining unchanged (still 3-channel
     input). It uses the same depth loader as the Phase-1 depth baseline so
     no new parsing code is needed.
+    Known bug: the depth map is not flipped or rotated with the photo and the
+    labels. So in about half the training samples it is mirrored and does not
+    match the photo. Every depth run in Phases 3 and 4 has this bug.
 
   * **Multi-positive supervision**: instead of always using the *most central*
     positive as the supervision target (Phase-2 behaviour), the dataset
@@ -239,7 +247,9 @@ class CornellGraspDatasetP3(Dataset):
         return out
 
     def _encode_224(self, g: GraspRect) -> np.ndarray:
-        """Encode a grasp that's *already* in the 224-frame to the 6-vec."""
+        """Encode a grasp that's *already* in the 224-frame to the 6-vec.
+        Known bug: w, h and the angle are those of the squeezed box (see the top of
+        this file)."""
         cx = g.corners[:, 0].mean()
         cy = g.corners[:, 1].mean()
         w = float(np.linalg.norm(g.corners[1] - g.corners[0]))

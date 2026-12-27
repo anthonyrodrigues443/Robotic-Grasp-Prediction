@@ -1,8 +1,8 @@
 """Production inference for Robotic Grasp Prediction.
 
-Loads the Phase-4 tuned champion (global ResNet-18 regressor, 0.780 object-wise
-on Cornell folder-03) and predicts a single oriented grasp rectangle for an
-input RGB image.
+Loads the Phase-4 tuned champion (global ResNet-18 regressor, 0.770 object-wise
+on Cornell folder-03 with plain RGB input) and predicts a single oriented grasp
+rectangle for an input RGB image.
 
 The model regresses a 6-vector ``(cx, cy, w, h, sin2θ, cos2θ)`` in a resized
 224×224 frame; ``dataset.decode_prediction`` projects it back to the canonical
@@ -19,6 +19,9 @@ calibrated probability — documented as such in the model card.
 CLI:
     python src/predict.py --image path/to/img.png
     python src/predict.py --image img.png --json
+    python src/predict.py --image img.png --checkpoint models/champion_reproduced.pt
+
+Without --checkpoint it loads models/P4_tuned_champion.pt, which is not published yet.
 """
 from __future__ import annotations
 

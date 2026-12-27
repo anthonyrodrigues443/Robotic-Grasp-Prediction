@@ -4,8 +4,8 @@ Phase 2 trained a from-scratch GG-CNN (``M4_GGCNNTiny``) and it scored **0.0**.
 Two things were wrong with that run, not the paradigm:
 
   1. **Data starvation** — only 200 training images (Phase 2 used the 300-image
-     subset). Phase 3 later showed the project was data-starved, not
-     model-starved (0.55 -> 0.73 from more data alone).
+     subset). Phase 3 went from 0.55 to 0.73 with 785 images, but the learning
+     rate, epochs and batch size changed too.
   2. **Single-blob targets** — Phase 2's ``ggcnn_target_maps`` painted a quality
      blob for *one* (the most-central) positive. The entire point of the
      per-pixel paradigm is that it natively represents *every* valid grasp in
@@ -24,6 +24,9 @@ Coordinate convention matches the rest of the project: grasps are encoded in the
 resolution-independent; decode projects back to the original 640×480 frame and
 hands a 6-vec to ``dataset.decode_prediction`` so the field-standard Jiang
 metric in ``cornell.py`` scores per-pixel and global models identically.
+
+Known bug: ``decode_grasp_map`` draws every grasp 62.5 px tall in the photo, and the
+labels are about 24 px. So the per-pixel scores in Phase 5 are not a fair test.
 """
 from __future__ import annotations
 
@@ -146,6 +149,8 @@ def decode_grasp_map(q: np.ndarray, cos: np.ndarray, sin: np.ndarray,
     w_n = max(float(wid[yy, xx]), 1e-3)
     s_v = float(sin[yy, xx])
     c_v = float(cos[yy, xx])
+    # Known bug: 25 px is the median height in the 640x480 photo, not in the 224 frame.
+    # decode_prediction scales it by 2.5, so every grasp comes out 62.5 px tall.
     h_n = 25.0 / INPUT_SIZE  # gripper-fixed plate height (Cornell median)
     vec = np.array([cx_n, cy_n, w_n, h_n, s_v, c_v], dtype=np.float32)
     return decode_prediction(vec)
@@ -161,8 +166,8 @@ class GraspMapDataset(Dataset):
 
     * ``out_size`` is the model's native output resolution.
     * ``augment`` enables 50%-chance horizontal flip (image + every positive),
-      the one augmentation Phase 2 used; rotation is intentionally omitted
-      because Phases 3–4 showed it hurts on Cornell.
+      the one augmentation Phase 2 used; rotation is intentionally omitted.
+      (Phase 3 scored three photos fewer with it, which could be chance.)
     * ``multi_grasp`` / ``sigma_frac`` are forwarded to ``paint_target_maps``
       so the ablation can flip the multi-grasp lever and the blob size.
     """

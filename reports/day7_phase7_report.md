@@ -14,17 +14,18 @@ final report. No new modelling — Phase 6 already proved the artifact reproduce
    production tests skip without the (gitignored) checkpoint/data; Phase 7 adds a
    *data-free* layer so coverage survives a clean checkout. Guided splitting tests
    into "needs artifacts" vs "pure logic."
-2. **Google "Rules of ML" #29 (train/serve skew)** — already the spine of Phase 6;
-   Phase 7's `test_phase7_coverage` adds an explicit assertion that the PIL and
-   ndarray code paths through `preprocess_image` produce *identical* tensors,
-   pinning the single-preprocessing-path guarantee in a unit test.
+2. **Google's Rules of ML, #29 (train/serve skew).** `test_phase7_coverage` checks that
+   `preprocess_image` gives the same tensor for a PIL image and an array. **Later
+   correction:** it does not compare that tensor with the Phase 4 training input, which
+   had depth in the blue channel. So it did not catch the problem in the Phase 6 report,
+   6.1.
 3. **Mitchell et al. 2019 (Model Cards)** — the existing card was reviewed for
    consistency with the shipped 0.770 numbers during consolidation.
 
-How this shaped the session: rather than chase the 7.9-pp gap to Redmon (a
-paradigm ceiling, per Phase 5), I invested the final session in *trust* —
-reproducibility, coverage, and documentation — which is what makes the negative
-result and the LLM head-to-head credible to a reader.
+How this shaped the session: rather than chase the 7.9-pp gap to Redmon, I spent the
+final session on *trust*: reproducibility, coverage, and documentation. **Later
+correction:** I also wrote that this makes the per-pixel result and the LLM head-to-head
+credible. Both tests had faults in them (see the Phase 5 report).
 
 ## What was done
 
@@ -41,8 +42,8 @@ smoke tests skip there.
 
 ### 7.2 — Full suite
 **Result:** **45 passing** (36 prior + 9 new), 13 s. No errors, no new skips on
-this machine (data + checkpoint present, so the production smoke path runs and
-asserts `accuracy == reference` exactly).
+this machine (data + checkpoint present, so the production smoke path runs and checks the
+accuracy against 0.770, plus or minus 0.02). On a clean checkout 43 pass and 2 are skipped.
 
 ### 7.3 — Documentation consolidation
 - `reports/final_report.md` — 8-section consolidated write-up: problem/metric, the
@@ -66,28 +67,28 @@ asserts `accuracy == reference` exactly).
 (Full 17-row table + the n=40 frontier head-to-head in `reports/final_report.md`.)
 
 ## Key Findings
-1. **The shipped claim is now test-pinned end-to-end.** A unit test asserts the
-   saved artifact scores `== reference` (0.770) on folder-03, and a separate test
-   proves the two `preprocess_image` input paths are bit-identical — so "0.770,
-   reproducible, no train/serve skew" is enforced by CI, not just prose.
+1. **The shipped score has a local test.** It checks that the saved model scores 0.770 on
+   folder-03, plus or minus 0.02. It needs the photos and the checkpoint. There is no CI
+   yet.
 2. **Coverage survives a clean checkout.** Splitting tests into artifact-dependent
    (skip) vs pure-logic (always run) means `pytest` stays green for a reviewer who
-   clones without downloading 1.4 GB of Cornell data.
+   clones without downloading over 4 GB of Cornell data.
 3. **Documentation debt was real.** The README still described a Phase-1-only repo
    and pointed at a script that never existed — exactly the kind of rot that makes
    a strong result look untrustworthy. Consolidation was the highest-value use of
-   the final session, not more tuning against a known paradigm ceiling.
+   the final session, not more tuning.
 
 ## Error Analysis
-No model changes, so the failure profile is unchanged from Phase 4/5: the residual
-errors are the "angle-ok / IoU-too-low" localisation cluster — the global-regression
-ceiling documented in the model card's limitations.
+No model changes, so the failure profile is the same as in Phase 6. My 0.770 is not a
+ceiling for global regressors. Redmon's 0.849 comes from one.
 
 ## Next Steps
-- Project complete. Optional future work: a *pretrained* per-pixel decoder
-  (segmentation-pretrained backbone) is the one lever that could attack the 7.9-pp
-  gap to Redmon without forfeiting ImageNet transfer — the structural cause Phase 5
-  pinned. Out of scope for this 7-day build.
+- Project complete. Optional future work: retrain on plain RGB, so the app's input matches
+  the training input. Flip and turn the depth map with the photo, and test depth again.
+  Then find out what causes the 7.9-pp gap to Redmon. Their model is a global regressor
+  too, so the approach itself is not the limit. A *pretrained* per-pixel decoder
+  (segmentation-pretrained backbone) is also still untested. Out of scope for this 7-day
+  build.
 
 ## References Used Today
 - [1] pytest docs, *Skip and xfail* — https://docs.pytest.org/en/stable/how-to/skipping.html

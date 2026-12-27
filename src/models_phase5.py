@@ -1,8 +1,8 @@
 """Phase-5 per-pixel grasp-map architectures.
 
 Two new fully-convolutional grasp-quality predictors, plus we reuse the
-Phase-2 ``GGCNNTiny`` (out 218²) unchanged as the "rescued from-scratch
-baseline". Every model here returns four per-pixel maps as a tuple
+Phase-2 ``GGCNNTiny`` (out 218²) unchanged as the small from-scratch
+baseline. Every model here returns four per-pixel maps as a tuple
 ``(q, cos2θ, sin2θ, width)`` where ``q`` is sigmoid-squashed in [0,1] and the
 others are raw. The decoder lives in ``dataset_phase5.decode_grasp_map``.
 
@@ -14,11 +14,12 @@ others are raw. The decoder lives in ``dataset_phase5.decode_grasp_map``.
                    the ablation.
 
   ResNet18FCN    — an ImageNet-pretrained ResNet-18 encoder + an FPN-style
-                   decoder producing 4 maps at 56². This is the clean
-                   paradigm-isolating model: it shares M2/E3.x's backbone and
-                   pretraining and changes ONLY the output head (per-pixel maps
-                   instead of a global 6-vec). ``pretrained=False`` is the
-                   from-scratch ablation.
+                   decoder producing 4 maps at 112². It shares M2/E3.x's
+                   backbone and pretraining and has a different output head
+                   (per-pixel maps instead of a global 6-vec). It was meant as
+                   the clean test, but the scores are not a fair comparison (see
+                   the known bug in ``dataset_phase5.py``). ``pretrained=False``
+                   is the from-scratch ablation.
 """
 from __future__ import annotations
 
@@ -80,7 +81,7 @@ class GRConvNetLite(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# ResNet-18 FCN (pretrained encoder + FPN-style decoder), out = 56
+# ResNet-18 FCN (pretrained encoder + FPN-style decoder), out = 112
 # ---------------------------------------------------------------------------
 
 class ResNet18FCN(nn.Module):

@@ -2,8 +2,8 @@
 
 Reproduces the headline number — Jiang IoU>0.25 / angle<30° accuracy on the
 object-wise Cornell folder-03 test set (n=100) — straight from the saved
-champion checkpoint, with no training involved. This is the script that turns
-"trust me, it's 0.78" into a one-command, re-runnable verification.
+champion checkpoint, with no training involved. The checkpoint is not published
+yet, so pass your own with --checkpoint.
 
 It also runs a steady-state inference benchmark (warmup excluded) on both the
 serving device and CPU so the model card / README can quote an honest latency.
@@ -12,6 +12,7 @@ CLI:
     python src/evaluate.py                 # full folder-03 eval + benchmark
     python src/evaluate.py --no-benchmark  # eval only (faster)
     python src/evaluate.py --limit 20      # quick subset for a smoke check
+    python src/evaluate.py --checkpoint models/champion_reproduced.pt
 """
 from __future__ import annotations
 
