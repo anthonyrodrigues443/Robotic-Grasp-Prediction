@@ -14,6 +14,10 @@ inherited unchanged so the ONLY variable vs E3.3 (depth-as-blue) is whether the
 blue channel is preserved. Depth is loaded with the exact same cached,
 un-rotated path as Phase-3's depth-blue so the comparison isolates channel
 placement and nothing else.
+
+Known bug: the photo and the labels are flipped and rotated, and the depth map is
+not. So this was not a fair test of depth. With rotation on, the labels are also
+squeezed (see dataset_phase3.py).
 """
 from __future__ import annotations
 

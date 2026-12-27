@@ -16,17 +16,19 @@ a cold start (not just inside the training session that produced it).
    (relevant for a robotics model that could drive hardware).
 2. **Jiang, Moseson & Saxena (2011), rectangle metric** — kept as the single
    evaluation contract end-to-end so the production number is directly
-   comparable to Phases 1–5 and the published Cornell leaderboard.
-3. **Train/serve skew guidance (Google ML "Rules of ML", #29 — "make it easy to
-   serve the exact features used at training")** — motivated routing *both*
-   training and inference through one `data_pipeline.preprocess_image`, so the
-   served preprocessing is provably identical to the trained one.
+   comparable to Phases 1 to 5. The published Cornell scores use the same metric, but
+   Lenz and Redmon report five-fold averages. Mine comes from one held-out folder of
+   100 photos. So that comparison is only rough.
+3. **Train/serve skew (Google's Rules of ML, #29: train on the same input you serve).**
+   This is why `evaluate`, `predict` and the app share one
+   `data_pipeline.preprocess_image`. **Later correction:** the shipped model still breaks
+   this rule. See 6.1.
 
 How this shaped the session: rather than write a fresh inference path (the usual
 source of a silent serve-time accuracy drop), the production layer is a thin
 wrapper that reuses the exact `dataset` encode/decode and Phase-3 augmentation
-recipe. That decision is what let me prove the artifact reproduces the harness
-number byte-for-byte across CPU and MPS.
+recipe. The saved model then gave the same score in the old harness and the new one, on
+CPU and on MPS.
 
 ## Dataset
 | Metric | Value |
@@ -47,7 +49,7 @@ number byte-for-byte across CPU and MPS.
 | UI | `app.py` | Streamlit: example/upload → grasp overlay + metrics + sidebar model card + LLM head-to-head |
 | Render util | `src/viz.py` | shared grasp-rectangle drawing (UI + screenshot use the same path) |
 | Model card | `models/model_card.md` | HF/Google-format card with explicit limitations + safety |
-| Prod tests | `tests/test_production.py` | 3 smoke tests; full folder-03 eval asserted == reference |
+| Prod tests | `tests/test_production.py` | 3 smoke tests; full folder-03 eval checked against 0.770, plus or minus 0.02 |
 
 ## Experiments / Verification
 
@@ -66,13 +68,15 @@ MPS and CPU.
 | `trainer.evaluate` (research) | CPU | 0.770 | 0.396 | — |
 | *Phase-4 report (in-session)* | MPS | *0.780* | *0.445* | *5.6°* |
 
-**Interpretation:** the new production pipeline and the original harness agree
-**exactly** (0.770) and are **device-independent** — so the serving path is
-faithful, no train/serve skew. The 1-pp gap to the Phase-4 in-session 0.780 is a
-single test image: the logged 0.780 was the best in-memory eval during the
-session; the persisted checkpoint is 0.770. I took 0.770 as the honest deployed
-number everywhere (config, model card, UI, tests) rather than quietly shipping
-the rosier figure.
+**Interpretation:** the new pipeline and the original harness both give 0.770, and so does
+the CPU run. That does not show that the input is right. They all give the model plain RGB,
+so they had to agree. **Later correction:** the Phase 4 notebook trained and scored this
+model with depth in the blue channel. With depth it got 0.780 and a median IoU of 0.445.
+With plain RGB it gets 0.770 and 0.396. I first put that gap down to one test image. The
+weights, the photos and the scoring are the same. The input is not. So the app does not
+give the model the input it was trained on. I have not retrained it on plain RGB yet.
+0.770 is what ships, so that is the number in the config, the model card, the UI and the
+tests.
 
 ### 6.2 — Steady-state inference latency (warmup excluded)
 **Method:** 50-run timed loop after 5 warmup forwards, per device.
@@ -82,33 +86,34 @@ Phase-5 GPT-5.5 grasp call (≈41 s/img) at zero marginal cost — the productio
 framing of the Phase-5 headline.
 
 ## Key Findings
-1. **The shipped artifact is 0.770, not 0.780 — and now it's *provably* 0.770.**
-   The same number falls out of two independent harnesses on two devices, and a
-   unit test pins it. "Reproducible from the saved file" is a stronger claim than
-   any single notebook cell.
-2. **One preprocessing function kills train/serve skew.** Reusing
-   `dataset.encode_target`/`decode_prediction` and the Phase-3 augmentation in
-   the production wrapper is *why* 6.1 matched exactly. The most common
-   productionisation bug (a subtly different resize/normalise at serve time)
-   can't occur when there's one code path.
+1. **What ships scores 0.770, not 0.780.** Two harnesses give that number, and so does a
+   CPU run. A local test checks it too, plus or minus 0.02.
+2. **One preprocessing function did not stop train/serve skew.** It gives `evaluate`,
+   `predict` and the app the same input as each other. It is not the input of the Phase 4
+   training run, which had depth in the blue channel. No test compares the two.
 3. **A regressor has no honest "probability," so don't fake one.** The confidence
    field is documented as the `(sin2θ, cos2θ)` norm heuristic, not a calibrated
    score — surfaced as such in both the UI caption and the model card.
 
 ## Frontier Model Comparison (carried from Phase 5, shown in the UI)
-| Model | Jiang acc | Median IoU | Latency | Cost/1k |
+| Model | Jiang acc | Median IoU | Latency | Est. cost/1k |
 |-------|----------:|-----------:|--------:|--------:|
-| **Custom Global ResNet-18** | 0.75 | 0.395 | **0.017 s** | **$0** |
+| Phase 5 control CNN (0.690 on all 100 photos) | 0.75 | 0.395 | 0.017 s | ~$0 |
 | codex/gpt-5.5 | 0.75 | 0.419 | 41.0 s | $50 |
 | claude/opus | 0.25 | 0.000 | 16.6 s | $22.5 |
 | claude/haiku | 0.15 | 0.000 | 18.1 s | $1.5 |
-*(n=40 stratified subset; Claude models fail spatial localisation — right angle, wrong place.)*
+
+*40 test photos, picked at random. Part of Opus's low score comes from my test, but
+Haiku's does not (see the Phase 5 report). The CNN here is not the shipped model. The shipped model
+gets 28 of the same 40 right (0.70).*
 
 ## Error Analysis
-Unchanged from Phase 4/5 — the residual failures are the "angle-ok / IoU-too-low"
-localisation cluster (the global-regression ceiling). Production work did not
-touch the model weights, so the failure profile is identical; it's documented in
-the model card's limitations (RGB-only, single-object, no clutter/collision).
+Production work did not touch the model weights. The saved model gets 23 of the 100
+test photos wrong. In 6 the angle is right but the overlap is too low. In 7 the
+overlap is fine but the angle is wrong. In 10 both are wrong
+(`results/phase6_evaluation.json`). In Phase 4 the same weights missed 22, and the mix was
+10, 6 and 6. The input is what changed: depth in the blue channel then, plain RGB now. The
+limits are in the model card (single-object, no clutter/collision).
 
 ## Next Steps
 - **Phase 7 (Sun 2026-05-31):** full pytest coverage (data_pipeline, viz,

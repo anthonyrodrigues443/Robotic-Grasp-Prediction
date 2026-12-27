@@ -10,7 +10,7 @@ The five candidates were chosen along independent axes:
   M1  TinyRedmonCNN     — from-scratch, AlexNet-shaped (no ImageNet prior)
   M2  ResNet18Regressor — ImageNet-pretrained CNN, vanilla regression head
   M3  ResNet18HybridHead — same backbone as M2, but angle as 18-way *classifier*
-                          (Redmon-style discretised angle) + 4-D regression
+                          (10-degree bins) + 4-D regression
                           for (cx, cy, w, h). Tests the regression-vs-class
                           tradeoff for orientation.
   M4  GGCNNTiny         — fully-convolutional encoder-decoder predicting
@@ -21,7 +21,8 @@ The five candidates were chosen along independent axes:
                           on a small dataset.
 
 Reasoning for the axis choices:
-  - M1 vs M2 isolates the ImageNet transfer effect (same shape, only weights differ).
+  - M1 vs M2 was meant to isolate the ImageNet transfer effect, but the size and the
+    learning rate differ too.
   - M2 vs M3 isolates the angle-as-regression vs angle-as-classification choice.
   - M2 vs M4 isolates the global-regression vs per-pixel-quality paradigm.
   - M2 vs M5 isolates the convolutional vs transformer inductive bias.
@@ -104,8 +105,8 @@ class ResNet18Regressor(nn.Module):
 # ---------------------------------------------------------------------------
 # M3 — ResNet-18 with hybrid head: 4D regression (cx, cy, w, h) + 18-way
 # classification for angle bin (each 10 deg). Inference picks argmax bin
-# centre as the final angle. This tests Redmon's original discretisation
-# choice vs M2's continuous angle output.
+# centre as the final angle. This tests angle classes vs M2's sin/cos output,
+# which is how Redmon & Angelova 2015 predict the angle.
 # ---------------------------------------------------------------------------
 
 ANGLE_BINS = 18
@@ -256,6 +257,8 @@ def ggcnn_decode(q: np.ndarray, s: np.ndarray, c: np.ndarray, w: np.ndarray,
     c_v = float(c[yy, xx])
     # Fix height at the Cornell median (~25 px / 224 ≈ 0.112) — GG-CNN
     # canonically predicts only the width; the plate height is gripper-fixed.
+    # Known bug: that median is measured in the 640x480 photo, not in the 224 frame.
+    # decode_prediction scales it by 2.5, so every grasp comes out 62.5 px tall.
     h_n = 25.0 / INPUT_SIZE
     return np.array([cx_n, cy_n, w_n, h_n, s_v, c_v], dtype=np.float32)
 

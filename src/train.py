@@ -1,4 +1,4 @@
-"""Config-driven training pipeline that reproduces the production champion.
+"""Config-driven training pipeline with the champion's settings, on plain RGB.
 
 The champion is the Phase-4 tuned global ResNet-18 regressor: ImageNet-pretrained
 backbone, 6-vec regression head, trained on the FULL object-wise train split
@@ -6,10 +6,11 @@ backbone, 6-vec regression head, trained on the FULL object-wise train split
 augmentation and the multi-positive closest-GT loss, using the Optuna-selected
 hyperparameters baked into ``config/config.yaml``.
 
-This is the one command that regenerates ``models/champion_reproduced.pt`` from
-raw data. The shipped ``models/P4_tuned_champion.pt`` was produced by the Phase-4
-notebook with the identical recipe; this script makes that recipe a clean,
-re-runnable artifact rather than notebook cells.
+This script writes ``models/champion_reproduced.pt``. The shipped
+``models/P4_tuned_champion.pt`` came from the Phase-4 notebook. The settings are the
+same except one: the notebook trained with depth in the blue channel, and this
+script uses plain RGB (``use_depth_blue: false``). There is no saved full run of it
+yet, so its score is not known.
 
 CLI:
     python src/train.py                       # full 40-epoch champion retrain

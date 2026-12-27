@@ -61,7 +61,7 @@ def list_examples() -> dict:
     samples = load_samples(REPO_ROOT / cfg["data"]["cornell_root"] / "03")
     out = {}
     for s in samples[:8]:
-        out[f"Cornell test pcd{s.pcd_id:04d}  (held-out object)"] = s
+        out[f"Cornell test pcd{s.pcd_id:04d}  (held-out photo)"] = s
     return out
 
 
@@ -90,11 +90,12 @@ with st.sidebar:
     st.divider()
     st.subheader("vs. published Cornell (object-wise)")
     st.table(pd.DataFrame({
-        "Model": ["Lenz 2014", "This model", "Redmon 2015", "Cao 2023 (SOTA, img-wise)"],
+        "Model": ["Lenz 2014", "This model", "Redmon 2015", "Zhang & Sun 2023"],
         "Acc": [ref["lenz_2014_object_wise"], acc,
-                ref["redmon_2015_object_wise"], ref["cao_2023_sota_image_wise"]],
+                ref["redmon_2015_object_wise"], ref["zhang_sun_2023_object_wise"]],
     }).set_index("Model"))
-    st.caption("Beats Lenz 2014; 6.9 pp under Redmon 2015. SOTA shown for scale.")
+    st.caption("About level with Lenz 2014. 7.9 pp under Redmon 2015, which is the same kind of "
+               "model. Redmon's best model gets 0.871. Zhang & Sun shown for scale.")
 
 # ---------------------------------------------------------------------------
 # Header
@@ -160,29 +161,34 @@ st.divider()
 # ---------------------------------------------------------------------------
 # Frontier-LLM head-to-head
 # ---------------------------------------------------------------------------
-st.subheader("This 45 MB CNN vs. frontier LLMs (Phase-5 head-to-head, n=40)")
+st.subheader("Phase 5 CNNs vs. frontier LLMs (40 test photos)")
 llm = load_llm_table()
 if llm is not None:
-    df = llm.copy()
+    df = llm.replace({"model": {"Custom: Global ResNet18": "Custom: Phase 5 control CNN"}})
     df = df.rename(columns={
         "model": "Model", "accuracy": "Jiang acc", "median_iou": "Median IoU",
-        "latency_s": "Latency (s)", "cost_per_1k_usd": "Cost / 1k ($)",
+        "latency_s": "Latency (s)", "cost_per_1k_usd": "Est. cost / 1k ($)",
     })
-    df = df[["Model", "Jiang acc", "Median IoU", "Latency (s)", "Cost / 1k ($)"]]
+    df = df[["Model", "Jiang acc", "Median IoU", "Latency (s)", "Est. cost / 1k ($)"]]
     st.dataframe(df.set_index("Model"), width="stretch")
     st.markdown(
-        "- **Claude Opus / Haiku fail the spatial task** (median IoU 0.0 — right angle, "
-        "wrong place). Grasping is a localisation problem language models reason past.\n"
-        "- **GPT-5.5 ties the custom CNN on accuracy (0.75)** and edges it on IoU — but at "
-        "**~2,400× the latency** and **effectively infinite cost-per-call** vs a free CPU "
-        "forward pass.\n"
-        "- The headline: on a precise spatial task, a tiny purpose-built CNN matches a "
-        "frontier model at a fraction of a millisecond and zero marginal cost."
+        "- **The CNNs in this table are not the model above.** The model above gets 28 of "
+        "the same 40 photos right (0.70), in about 7 ms a photo on a Mac GPU. It costs "
+        "almost nothing to run.\n"
+        "- **GPT-5.5 gets 30 right (0.75).** It takes 41 s a photo. I estimate about "
+        "\\$50 per 1,000 calls.\n"
+        "- **Claude Opus scored 0.25, but part of that is my test.** On 15 of the 40 photos "
+        "it seems to answer as if the photo were half the size. My prompt also asks for "
+        "counterclockwise angles, and my scorer reads them as clockwise. That can change "
+        "GPT-5.5's score too. Neither fault explains Claude Haiku's 0.15. I have not scored "
+        "the answers again yet."
     )
 
 with st.expander("How it works"):
     st.markdown(
-        "1. **Input** — the RGB image is resized to 224×224 and ImageNet-normalised.\n"
+        "1. **Input** — the RGB image is resized to 224×224 and ImageNet-normalised. "
+        "The model was trained with depth in the blue channel, so this is not the input "
+        "it was trained on. With depth it scored 0.780. With plain RGB it scores 0.770.\n"
         "2. **Backbone** — an ImageNet-pretrained ResNet-18 extracts features.\n"
         "3. **Head** — a linear layer regresses 6 numbers: "
         "`(cx, cy, w, h, sin2θ, cos2θ)`. The doubled-angle `(sin2θ, cos2θ)` "
@@ -190,8 +196,8 @@ with st.expander("How it works"):
         "discontinuity at ±90°.\n"
         "4. **Decode** — the 6-vector is projected back to the 640×480 frame and "
         "turned into an oriented rectangle.\n\n"
-        "**Why a global regressor?** Phase 5 tested the popular per-pixel paradigm "
-        "(GG-CNN / GR-ConvNet) on the *same* pretrained backbone and it **lost by "
-        "27 pp** — the per-pixel decoder has no ImageNet-pretrained equivalent, "
-        "forfeiting this dataset's single strongest lever exactly where it localises."
+        "**Why a global regressor?** It scored higher than my per-pixel models in Phase 5 "
+        "(0.690 against 0.420). That test was not fair, so it does not settle which kind "
+        "of model is better. My code draws every per-pixel grasp 62.5 px tall, and the "
+        "labels are about 24 px."
     )

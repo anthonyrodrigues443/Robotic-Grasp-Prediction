@@ -16,3 +16,5 @@ torch>=2.4
 torchvision>=0.19
 streamlit>=1.40
 PyYAML>=6.0
+pytest>=8.0
+optuna>=4.0

@@ -5,20 +5,20 @@
 
 ## Objective
 
-Test the three levers flagged in the Phase-2 next-phase notes — **(a) 4× larger training set** (extract Cornell archives 04–10, train on 785 imgs instead of 200), **(b) rotation augmentation** with grasp transform, **(c) depth-as-blue input channel** (Lenz 2014 trick), **(d) multi-positive 'closest-GT' loss** — and find out which actually moves the needle past the Phase-2 M2 ceiling of **0.550 accuracy (Jiang IoU > 0.25 AND angle err < 30°)** on the object-wise folder-03 split. The pre-registered target was "clear M2's 55 % by ≥ 10 pp."
+Test the levers flagged in the Phase-2 next-phase notes: **(a) 4× larger training set** (extract Cornell archives 04 to 10, train on 785 imgs instead of 200), **(b) rotation augmentation** with grasp transform, **(c) depth-as-blue input channel** (Redmon 2015 trick), **(d) multi-positive 'closest-GT' loss**. Find out which one beats the Phase-2 M2 ceiling of **0.550 accuracy (Jiang IoU > 0.25 AND angle err < 30°)** on the object-wise folder-03 split. The pre-registered target was "clear M2's 55 % by ≥ 10 pp."
 
 ## Research & References
 
-1. **Lenz, Lee & Saxena (2014) — *Deep Learning for Detecting Robotic Grasps* (IJRR).** Original Cornell deep-learning baseline. Object-wise accuracy 0.739, image-wise 0.756. Introduced the depth-substituted-into-blue-channel trick so a pretrained 3-channel CNN can ingest depth without architectural surgery. **Adopted in E3.3.**
-2. **Redmon & Angelova (2015) — *Real-Time Grasp Detection Using Convolutional Neural Networks* (ICRA).** AlexNet-shaped one-shot regressor. Object-wise 0.849. Used **heavy rotation + translation augmentation** ("extensive data augmentation is performed by randomly translating and rotating images"). **Motivated E3.2.**
+1. **Lenz, Lee & Saxena (2014) — *Deep Learning for Detecting Robotic Grasps* (IJRR).** Original Cornell deep-learning baseline. Object-wise accuracy 0.756, image-wise 0.739. The network takes seven input channels: three for colour, one for depth and three for surface normals.
+2. **Redmon & Angelova (2015) — *Real-Time Grasp Detection Using Convolutional Neural Networks* (ICRA).** AlexNet-shaped one-shot regressor. Object-wise 0.849. Used **heavy rotation + translation augmentation**. They shift and rotate each photo at random to make 3,000 training examples from it. **Motivated E3.2.** Also put depth in the blue channel, so a network pretrained on normal photos could still be used. **Adopted in E3.3.**
 3. **Morrison, Corke & Leitner (2018) — *GG-CNN: Closing the Loop for Robotic Grasping* (RSS).** Per-pixel grasp-quality maps; multiple positives per image are encoded as a Gaussian blob centred on each. We took the *spirit* of "many valid grasps per image" but kept it inside a regression model via the closest-GT loss in E3.4 — a cheaper variant than the full per-pixel map.
-4. **Phase-1 finding (Anthony, 2026-05-25):** the dominant failure on Cornell is *'angle within 30° but IoU too low'* — i.e. localisation, not orientation. This calibrated the expectation that rotation aug (which targets orientation generalisation) would be a *weak* lever; the actual movers should be more data + the spatial-localisation cues that depth-blue and multi-positive bring.
+4. **Phase-1 finding (Anthony, 2026-05-25):** the dominant failure on Cornell is *'angle within 30° but IoU too low'* — i.e. localisation, not orientation. (Later correction: that was only true for one of the three Phase 1 baselines.) This calibrated the expectation that rotation aug (which targets orientation generalisation) would be a *weak* lever; the actual movers should be more data + the spatial-localisation cues that depth-blue and multi-positive bring.
 
-How research influenced today's experiments: each Phase-3 knob maps to a specific reference (Lenz → depth-blue, Redmon → rotation aug, Morrison → multi-positive), and the Phase-1 internal finding led to predicting (correctly, in hindsight) that **rotation aug would be the weakest single-knob lift**.
+How research influenced today's experiments: each Phase-3 knob maps to a specific reference (Redmon → depth-blue and rotation aug, Morrison → multi-positive). The Phase-1 internal finding led me to predict that **rotation aug would be the weakest single-knob lift**.
 
 ## Dataset
 
-Cornell Grasping Dataset (Saxena/Lenz/Saxena 2010), all 10 folders extracted from Wayback Machine archives (the official `pr.cs.cornell.edu` URL has been HTTP 404 since 2025).
+Cornell Grasping Dataset (Jiang, Moseson and Saxena 2011), all 10 folders extracted from Wayback Machine archives (the official `pr.cs.cornell.edu` URL has been HTTP 404 since 2025).
 
 | Metric | Value |
 |---|---|
@@ -37,31 +37,31 @@ All five experiments use the same M2 ResNet-18 (ImageNet-pretrained, 11.2 M para
 
 **Hypothesis:** the bulk of any Phase-3 lift is just from 4× more training data. If E3.1 alone already clears the Phase-2 ceiling by a wide margin, the next levers (aug/depth/loss) need to *also* beat E3.1 to count.
 
-**Result:** **accuracy 0.730** (+0.180 pp vs Phase-2 M2), median IoU 0.405, median angle err 10.5°. Train 5:19.
+**Result:** **accuracy 0.730** (+18 points vs Phase-2 M2), median IoU 0.405, median angle err 10.5°. Train 5:19.
 
-**Interpretation:** **Phase 2 was data-starved, not model-starved.** Adding 585 training images takes the same architecture, same optimizer, same loss from 0.550 → 0.730. That's 82 % of the way from the Phase-2 ceiling to the 2015-Redmon image-wise reference, with zero new ideas — just more rows.
+**Interpretation:** The training set went from 200 to 785 photos, and the same model went from 0.550 to 0.730. That is 60 % of the way from the Phase-2 ceiling to Redmon 2015 (0.849 object-wise). The learning rate (3e-4 to 1e-3), epochs (40 to 20) and batch size (16 to 32) changed too, so I cannot say all 18 points came from the data.
 
 ### Experiment 3.2 — + Rotation augmentation (±30°)
 
 **Hypothesis:** Phase-2's "augmentation is too thin (hflip only)" diagnosis is right; rotation aug should add at least +3 pp.
 
-**Result:** **accuracy 0.700** (−0.030 pp vs E3.1 control), median IoU 0.369. Train 5:23.
+**Result:** **accuracy 0.700** (−3 points vs E3.1 control), median IoU 0.369. Train 5:23.
 
-**Interpretation:** **Hypothesis falsified.** Rotation aug *hurts* on top of full-data E3.1. Phase-1's internal finding ("Cornell's orientation prior is narrow; orientation is *not* the hard part") survives Phase-3: forcing the model to generalise across orientations it never sees at test trades useful capacity for nothing. The decomposition shows the failure mode shifts toward "angle ok / IoU too low" (10 → 17), which is consistent with the model spending parameters on rotation invariance instead of spatial localisation.
+**Interpretation:** Rotation alone scored 0.700, three photos fewer than the control. That could be chance. **Later correction:** I first read this as proof that rotation hurts. The labels were also squeezed in this run. With rotation on, my code measures them in the squeezed 224×224 photo and never stretches them back. So even a perfect answer comes out with the wrong shape, and up to 8° off. Phase 4 does not settle it either, because its sweep only tried 15°, 30° and 45°. I have not run this test again yet.
 
-### Experiment 3.3 — + Depth-as-blue (Lenz 2014 trick)
+### Experiment 3.3: + Depth-as-blue (Redmon 2015 trick)
 
 **Hypothesis:** the blue channel of an RGB image of objects on a tabletop carries less semantic signal than depth would; substituting depth in should help the model see the object-mask boundary directly.
 
-**Result:** **accuracy 0.710** (−0.020 pp vs E3.1 control), median IoU 0.420, median angle err 9.9°. Train 4:54.
+**Result:** **accuracy 0.710** (−2 points vs E3.1 control), median IoU 0.420, median angle err 9.9°. Train 4:54.
 
-**Interpretation:** **Hypothesis falsified — marginally.** Median IoU *does* improve (+0.015 vs E3.1), suggesting depth helps with spatial localisation as predicted, but the loss of the blue colour channel costs more than the depth signal gains for the Jiang metric overall. The 'both wrong' failure count goes UP (9 → 11), confirming the colour channel was carrying real signal. A 4-channel input (keeping RGB *and* depth) would likely have been the better head-to-head test of the depth signal itself; Lenz's 3-channel substitution trick was about preserving pretraining, but it's not free.
+**Interpretation:** No clear difference. Depth in blue got 71 photos right and the control got 73. Median IoU went up a little (+0.015). **Later correction:** this test was not fair. My code flips the photo and its labels, but not the depth map. So in about half the training photos the depth map was mirrored and did not match the photo. Redmon & Angelova report much better results with depth in this channel than with plain RGB. I have not run it again yet.
 
 ### Experiment 3.4 — + Multi-positive closest-GT loss
 
 **Hypothesis:** picking *one* central positive per image throws away the other ~5 valid grasps and trains the model toward the centroid, not the full grasp distribution. Routing each batch step to the closest-prediction GT should sharpen the learned regression.
 
-**Result:** **accuracy 0.730** (0.000 pp vs E3.1 control), **median IoU 0.428 (the highest of any single-knob run)**, median angle err 5.4° (also the best). 'iou-ok-but-angle-wrong' failures drop from 8 → 4. Train 4:59.
+**Result:** **accuracy 0.730** (the same as the E3.1 control), **median IoU 0.428 (the highest of any single-knob run)**, median angle err 5.4° (also the best). 'iou-ok-but-angle-wrong' failures drop from 8 → 4. Train 4:59.
 
 **Interpretation:** **Accuracy-neutral, quality-positive.** Multi-positive loss doesn't change the Jiang pass-rate but *does* improve the median IoU and median angle err. It changes *which* mistakes the model makes (fewer angle errors, more "close but not enough IoU"). On its own, it's a wash for the binary Jiang metric; as a regulariser inside a combined run it could compound with the other knobs (which is exactly what E3.5 tests).
 
@@ -71,7 +71,7 @@ All five experiments use the same M2 ResNet-18 (ImageNet-pretrained, 11.2 M para
 
 **Result:** **accuracy 0.770** (+0.040 vs E3.1 control, **+0.220 vs Phase-2 M2 ceiling**), median IoU 0.404, median angle err 4.9°. Lowest "both-wrong" failure count of any run (6/100). Train 5:53.
 
-**Interpretation:** **Super-additivity.** The three knobs each underperform or match the E3.1 control in isolation, but the union beats every single-knob variant by 4 pp. The story: rotation aug stops the model overfitting to Cornell's narrow orientation prior, depth-blue forces it to attend to depth-discontinuity cues, multi-positive lets it move off the centroid to the *most defensible* grasp in the image — three different regularisation channels that compound. The Phase-3 champion crosses the Lenz 2014 object-wise benchmark (0.739) and the GG-CNN 2018 reference (0.73), and lands 8 pp short of Redmon 2015 (0.849).
+**Interpretation:** All three together got four more photos right than the control. Each change on its own scored the same as the control or lower. That is one run each on 100 photos, so it could be chance. The Phase-3 champion is about level with the Lenz 2014 object-wise benchmark (0.756). It is above GG-CNN 2018 (0.69 object-wise) and 8 pp short of Redmon 2015 (0.849).
 
 ## Head-to-Head Comparison
 
@@ -83,19 +83,21 @@ All five experiments use the same M2 ResNet-18 (ImageNet-pretrained, 11.2 M para
 | 4 | E3.3 depth-as-blue | 0.710 | +0.160 | 0.420 | 9.9° | 294 |
 | 5 | E3.2 rotation aug | 0.700 | +0.150 | 0.369 | 8.0° | 323 |
 | — | *Phase-2 M2 ceiling (200 imgs)* | *0.550* | *0* | *0.293* | *6.1°* | *171* |
-| — | *Published Lenz 2014 obj-wise* | *0.739* | *(ref)* | — | — | — |
+| — | *Published Lenz 2014 obj-wise* | *0.756* | *(ref)* | — | — | — |
 | — | *Published Redmon 2015 obj-wise* | *0.849* | *(ref)* | — | — | — |
-| — | *Published Cao 2023 obj-wise (SOTA)* | *0.978* | *(ref)* | — | — | — |
+| — | *Published Zhang & Sun 2023 obj-wise* | *0.978* | *(ref)* | — | — | — |
 
 ## Key Findings
 
-1. **Headline — the union beats every single knob.** E3.5 combining rotation + depth-as-blue + multi-positive hits 0.770 — *+4 pp over E3.1* (full-data control), *+22 pp over Phase-2 M2*, and crosses Lenz 2014 (0.739). The three knobs *individually* tied or underperformed E3.1; combined, they compound. This is the Phase-3 result: super-additive regularisation, not any single technique.
+Every score here is one run on 100 photos. Gaps of two to four photos could be chance.
 
-2. **Phase 2 was data-starved, not model-starved.** Just adding 585 training images (E3.1) — same architecture, same optimizer, same loss — closes 82 % of the gap from Phase-2's 0.550 to Phase-3's 0.770. Hyperparameter changes and architectural changes are not where the easy wins live.
+1. **Headline: all three changes together scored best (E3.5, 0.770).** That is four photos more than the control (E3.1) and 22 more than Phase-2 M2. It is about level with Lenz 2014 (0.756). Each change on its own scored the same as the control or lower.
 
-3. **Rotation augmentation does not help on Cornell at 785 images.** Pre-registered prediction: ≥ +3 pp. Actual: −3 pp vs control. Phase-1's "Cornell's orientation prior is narrow" finding survives. The model spending capacity on rotation invariance it never needs at test trades against spatial localisation.
+2. **Most of the gain came with the bigger training set.** Phase 2 trained on 200 photos and E3.1 on 785. E3.1 covers 82 % of the way from Phase-2's 0.550 to Phase-3's 0.770. The learning rate, epochs and batch size changed too, so I cannot say it was all the data.
 
-4. **Depth-as-blue is not free.** Median IoU goes up (+0.015) but accuracy goes *down* (−2 pp). Losing the blue colour channel costs more than the depth signal gains for the binary Jiang metric. A 4-channel input would have been a cleaner test; Lenz 2014's 3-channel substitution preserves pretraining but is not a Pareto improvement.
+3. **Rotation alone made no clear difference, and the test was not fair.** I predicted at least 3 points more. It scored 3 points less (0.700 against 0.730). That is three photos, so it could be chance. The labels were also squeezed in that run (see 3.2).
+
+4. **Depth in blue made no clear difference, and the test was not fair.** Accuracy was two photos lower and median IoU a little higher (+0.015). The depth map was not flipped with the photo (see 3.3).
 
 5. **Multi-positive closest-GT loss is the 'quiet' winner.** Accuracy-neutral vs control on the Jiang binary metric, but best single-knob median IoU (0.428) and best single-knob median angle err (5.4°). It improves *which* errors happen — far fewer "angle wrong" failures (8 → 4). In combination (E3.5) it likely contributes the angle precision while rotation aug + depth-blue contribute the regularisation.
 
@@ -107,20 +109,20 @@ Not applicable for Phase 3 — Phase 5 is the LLM head-to-head session for this 
 
 ## Error Analysis
 
-* The dominant failure for the champion is **"angle ok, IoU too low" (14/100)** — same shape as Phase-1 and Phase-2, just smaller. The model orients the gripper correctly but places it slightly off the object's narrow axis. This is the Cornell-specific localisation hard cluster.
+* The dominant failure for the champion is **"angle ok, IoU too low" (14/100)**, the same as for M2 in Phase 2, just smaller. The model orients the gripper correctly but places it slightly off the object's narrow axis. This is the Cornell-specific localisation hard cluster.
 * **"IoU ok, angle wrong" (3/100)** is dramatically reduced from E3.1 control (8/100) — the multi-positive loss + rotation aug combination clearly stabilised the angle regression.
 * **"Both wrong" (6/100)** is the lowest of any Phase-3 run — these are likely the test images with unusual object shapes that fall outside the train distribution (folder 03 has the held-out objects).
 
 ## Next Steps
 
 * **Phase 4 (Thu 2026-05-28) — hyperparameter tuning on E3.5.** Optuna sweep on `lr ∈ [3e-4, 3e-3]`, `weight_decay ∈ [1e-5, 1e-3]`, `rotation_deg ∈ {15, 30, 45}`, `batch_size ∈ {16, 32, 64}`, `epochs ∈ {25, 40}`. Specific target: close the 8-pp gap to Redmon 2015 (0.849). Stretch: try alternative head designs that don't require depth substitution (e.g. concat depth as 4th channel after the first conv).
-* **Phase-3 follow-up (Phase 4 or Phase 5):** image-wise random 80/20 retrain of the champion E3.5 config for **direct comparison to published Lenz 2014 image-wise (0.756) and Redmon 2015 image-wise (0.844)**. Skipped this session because a prior version of the depth-as-blue path hit a 1-hour cell timeout; rather than blow the cron budget twice, the apples-to-apples published comparison is deferred one day.
+* **Phase-3 follow-up (Phase 4 or Phase 5):** image-wise random 80/20 retrain of the champion E3.5 config for **a rough comparison to published Lenz 2014 image-wise (0.739) and Redmon 2015 image-wise (0.844)**. Skipped this session because a prior version of the depth-as-blue path hit a 1-hour cell timeout; rather than blow the cron budget twice, the comparison is deferred one day.
 * **Phase 5 (Fri 2026-05-29) — frontier-LLM head-to-head.** Send the depth image + RGB to Claude Opus 4.6 / Haiku 4.5 / Codex GPT-5.5 and ask "where on this object would you place a parallel-jaw gripper?" Compare against the E3.5 champion on the same 100-image held-out folder. Honest expectation: the LLMs will produce reasonable centre-of-mass grasps but lose on the IoU > 0.25 + angle err < 30° dual constraint. The custom model's 0.770 vs the LLMs' likely 0.10–0.30 will be the headline.
 
 ## References Used Today
 
-1. Lenz, I., Lee, H., & Saxena, A. (2014). *Deep Learning for Detecting Robotic Grasps*. International Journal of Robotics Research. https://arxiv.org/abs/1301.3592 — depth-as-blue substitution, object-wise 0.739 baseline.
-2. Redmon, J., & Angelova, A. (2015). *Real-Time Grasp Detection Using Convolutional Neural Networks*. ICRA. https://arxiv.org/abs/1412.3128 — rotation/translation aug, object-wise 0.849.
+1. Lenz, I., Lee, H., & Saxena, A. (2014). *Deep Learning for Detecting Robotic Grasps*. International Journal of Robotics Research. https://arxiv.org/abs/1301.3592 (object-wise 0.756 baseline).
+2. Redmon, J., & Angelova, A. (2015). *Real-Time Grasp Detection Using Convolutional Neural Networks*. ICRA. https://arxiv.org/abs/1412.3128 (depth-as-blue substitution, rotation/translation aug, object-wise 0.849).
 3. Morrison, D., Corke, P., & Leitner, J. (2018). *Closing the Loop for Robotic Grasping: A Real-time, Generative Grasp Synthesis Approach*. RSS. https://www.roboticsproceedings.org/rss14/p21.pdf — multi-positive per-pixel quality maps (we used a cheaper closest-GT loss variant of the same idea).
 4. Jiang, Y., Moseson, S., & Saxena, A. (2011). *Efficient Grasping from RGBD Images*. ICRA — the IoU > 0.25 + angle < 30° metric we use as primary.
 

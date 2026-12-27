@@ -69,6 +69,6 @@ def test_evaluate_subset_reproduces_reference():
     res = evaluate_split(
         predictor, test, cfg["metric"]["iou_thresh"], cfg["metric"]["angle_thresh_deg"]
     )
-    # full folder-03 reproduces the documented 0.770 reference exactly
+    # folder 03 should score the documented 0.770, plus or minus 0.02
     assert res["n"] == 100
     assert res["accuracy"] == pytest.approx(cfg["reference"]["champion_accuracy"], abs=0.02)

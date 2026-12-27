@@ -24,12 +24,12 @@ independent harnesses on two devices:
 | `trainer.evaluate` (research) | CPU | 0.770 | 0.396 | — |
 | *Phase-4 report (in-session)* | MPS | *0.780* | *0.445* | *5.6°* |
 
-**Finding:** production and research harnesses agree exactly and are
-device-independent → no train/serve skew. The shipped artifact is **0.770**
-(the logged 0.780 was the best in-session eval; the persisted checkpoint is a
-single test image lower). 0.770 is now the source-of-truth number in config,
-model card, UI, and a unit test (`tests/test_production.py` asserts the full
-folder-03 eval == 0.770).
+**Finding:** both harnesses give 0.770, and so does the CPU run. They all give the model
+plain RGB, so they had to agree. **Later correction:** the Phase 4 notebook trained and
+scored this model with depth in the blue channel and got 0.780. So the app does not give
+the model the input it was trained on. I have not retrained it on plain RGB yet. 0.770 is
+what ships, so that is the number in the config, the model card and the UI. A local test
+(`tests/test_production.py`) checks it, plus or minus 0.02.
 
 **Latency (steady-state, warmup excluded, 50 runs):** MPS 7.1 ms/img
 (141 img/s); CPU 327.7 ms/img. ≈5,800× faster than the Phase-5 GPT-5.5 grasp
@@ -80,38 +80,40 @@ the wrap discontinuity at ±π/2.
 | B1 random | 1 | 35 | 0 | 64 |
 | M4 GGCNNTiny | 0 | 41 | 0 | 59 |
 
+This table only looks at the label with the most overlap. On 6 of the 38 M5 photos another label
+matched, so those 6 count as correct. That leaves 32 of its 53 misses.
+
 ### Key findings
 
-1. **Headline — Redmon's 2015 angle-as-classification choice loses 42 pp on
-   the same backbone in 2026.** M2 (ResNet-18 + 6-D continuous regression
+1. **Headline: my 18-way angle classification head loses 42 pp to sin/cos
+   regression on the same backbone.** M2 (ResNet-18 + 6-D continuous regression
    including sin/cos of doubled angle) hits 0.550; M3 (ResNet-18 + 4-D
    regression for cx/cy/w/h + 18-way cross-entropy for angle bin) collapses
-   to 0.130. The angle head in M3 actually **works** — median angle err
-   8.6° (better than M2's 6.1° — class-balanced bins are easier than
-   continuous floats). But **the regression head fails completely**: median
+   to 0.130. The angle head in M3 actually **works**: its median angle err is
+   8.6°, close to M2's 6.1°. But **the regression head fails completely**: median
    IoU = 0.004 vs M2's 0.293. The cross-entropy loss on 11 examples-per-bin
    dominates the AdamW step direction; the regression branch gets effectively
-   no gradient. This is the post-worthy result.
+   no gradient. This is the post-worthy result. The design that won is the one
+   Redmon & Angelova used in 2015: the sine and cosine of twice the angle.
 
-2. **ImageNet transfer is worth +20 pp on 200 training images.** M2
-   (ResNet-18 pretrained) = 0.550; M1 (TinyRedmonCNN from scratch, same
-   regression head, similar param count to a single ResNet block) = 0.350.
-   With 200 grasp images we cannot replicate Redmon & Angelova's 2015
-   from-scratch result (84.9 % on the full 885-image dataset); Phase 3's
-   archives 04–10 will close that gap by 3×ing the training set.
+2. **M2 scored 20 points more than M1 (0.550 against 0.350).** M2 starts from
+   ImageNet weights, but it is also a bigger, different network with a lower
+   learning rate. So I cannot say all 20 points came from the weights.
+   M1 is not a copy of Redmon & Angelova's 2015 setup. They pretrained on ImageNet
+   and report 84.9 % on the full 885-image dataset. Phase 3's archives 04 to 10 will
+   help with the data part by 3×ing the training set.
 
 3. **The ViT and the CNN fail in opposite directions.** M5 TinyViT has the
-   highest median IoU (0.36) of any model but the *highest* median angle
-   error (37°) — its failure profile is 38 % "IoU ok, angle wrong" vs M2's
-   8 %. TinyViT learns *where* to grasp but not *how to orient*. M2 ResNet-18
-   has the inverted profile: 27 % "angle ok, IoU too low" vs M5's 5 %. The
-   Phase-1 framing "localisation is the bottleneck" is upheld for CNNs and
-   **inverted for transformers** at this scale.
+   highest median IoU (0.36) of any model but a high median angle error (37°).
+   Only M4 is worse (44°). 32 of TinyViT's 53 misses have enough overlap and
+   the wrong angle, against 8 of 45 for M2. TinyViT learns *where* to grasp but not
+   *how to orient*. M2 ResNet-18 has the inverted profile: 27 % "angle ok, IoU
+   too low" vs M5's 5 %. The Phase-1 framing "localisation is the bottleneck" is
+   upheld for CNNs and **inverted for transformers** at this scale.
 
-4. **Phase-1's hypothesis survives for the champion.** Even M2 at 0.55
-   accuracy has 27 % of failures in the "angle ok, IoU too low" bucket —
-   exactly the same pattern as the Phase-1 baselines, just smaller. Phase 1
-   correctly identified the lever; the lever is still pulling.
+4. **Too little overlap is the main miss for the champion.** On 27 of the 100
+   test photos M2 gets the angle right and overlaps too little. That is 27 of
+   its 45 misses.
 
 5. **The 119k-parameter GG-CNN failed to learn at 0 % accuracy.** The output
    resolution is 218×218 vs the 224 input; the per-pixel quality map collapsed
@@ -120,34 +122,35 @@ the wrap discontinuity at ±π/2.
    sparse signal — 99.5 % of pixels are 0; (b) no skip connections to
    preserve spatial detail. Phase 3 will either properly weight the target
    sparsity (per-pixel class-balanced BCE) or add a U-Net skip path.
+   **Later correction:** `ggcnn_decode` also draws every grasp 62.5 px tall, and
+   the labels are about 24 px. So this score was not a fair test.
 
 ### What didn't work
 
 - **M3 hybrid head.** The 18-way classification cross-entropy dominated the
   joint loss; the (cx, cy, w, h) regression head received almost no usable
-  signal. The Redmon 2015 paper trained these losses in separate stages — we
-  trained jointly, and the lesson is "joint multi-task losses on tiny
-  datasets need very careful weighting." Phase 3 will either (a) drop the
-  classification head entirely, (b) train the heads sequentially with the
-  regression head frozen for the first N epochs, or (c) re-weight CE by
+  signal. I trained both losses together with equal weights, and the lesson is
+  "joint multi-task losses on tiny datasets need very careful weighting."
+  Phase 3 will either (a) drop the classification head entirely, (b) train the
+  heads sequentially with the regression head frozen for the first N epochs, or (c) re-weight CE by
   1/N_examples_per_bin so the regression branch keeps capacity.
 - **M4 GGCNNTiny.** As above — the per-pixel quality map collapsed. A 119 k
   parameter encoder-decoder on 200 images with no skip connections does not
   recover spatial structure.
 - **Augmentations limited to flips.** With 200 training images and 11.2 M
-  parameters, M2 likely overfits even at 40 epochs (train loss plateaued
-  near 0.0035, several orders of magnitude below the test MSE). Phase 3
+  parameters, M2 may overfit. Its train loss ended at 0.040, and I did not save a
+  test loss. Phase 3
   needs rotations, depth-channel input, and possibly random crops.
 
 ### Frontier reference (for context — Phase 5 will run head-to-head)
 
 | Approach | Year | Object-wise acc | Notes |
 |---|---:|---:|---|
-| Lenz et al. (Cornell, deep) | 2014 | 73.9 % | first deep-learning result |
-| Redmon & Angelova (single-shot CNN) | 2015 | 84.9 % | full Cornell 885 imgs |
-| GG-CNN (Morrison) | 2018 | ~73 % | per-pixel quality map |
-| Cao et al. (Bilateral fusion) | 2023 | **97.8 %** | current SOTA |
-| **M2 ResNet-18 Regressor (this work, 200 imgs)** | **2026** | **55.0 %** | 7.5× less training data than Redmon |
+| Lenz et al. (Cornell, deep) | 2014 | 75.6 % | first deep-learning result |
+| Redmon & Angelova (single-shot CNN) | 2015 | 84.9 % | full Cornell 885 imgs. Their best model, MultiGrasp, gets 87.1 % |
+| GG-CNN (Morrison) | 2018 | 69 % | per-pixel quality map |
+| Zhang & Sun (Bilateral fusion) | 2023 | **97.8 %** | RGB-D fusion |
+| **M2 ResNet-18 Regressor (this work, 200 imgs)** | **2026** | **55.0 %** | about 3.5× fewer training photos than Redmon (200 against 708 per fold) |
 
 ### Files
 
@@ -202,21 +205,26 @@ folder 03 test (100 images, 542 positives).
 
 | Paper | Year | Object-wise | Image-wise |
 |---|---|---:|---:|
-| Lenz, Lee, Saxena | 2014 | 73.9 % | 75.6 % |
-| Redmon & Angelova | 2015 | 84.9 % | 84.4 % |
-| Morrison (GG-CNN) | 2018 | — | 73 % |
-| Cao (Bilateral fusion) — *SOTA* | 2023 | 97.8 % | 99.4 % |
+| Lenz, Lee, Saxena | 2014 | 75.6 % | 73.9 % |
+| Redmon & Angelova (direct regression, like my models) | 2015 | 84.9 % | 84.4 % |
+| Redmon & Angelova (MultiGrasp, their best) | 2015 | 87.1 % | 88.0 % |
+| Morrison (GG-CNN) | 2018 | 69 % | 73 % |
+| Zhang & Sun (Bilateral fusion) | 2023 | 97.8 % | 99.4 % |
 
 ### Key findings
 
-1. **IoU localisation, not orientation, is the bottleneck.** Across all three
-   baselines the dominant failure mode is "angle within 30°, IoU below 0.25".
-   Even B2 (constant angle=0°) gets the angle right 58 % of the time.
+1. **Too little overlap is the bigger problem, but the angle is often wrong
+   too.** Overlap was too low on 81 to 99 of the 100 photos, and the angle was
+   wrong on 47 to 64. B2 (constant angle=0°) gets the angle right 53 % of the
+   time. (I first wrote that right angle with too little overlap was the main
+   miss for all three baselines. That is only true for B2.)
 2. Cornell's *centring prior* buys only 3 pp over chance — grasps are
    scattered across each object's surface, not concentrated at its centroid.
-3. Classical antipodal physics (B3) clears the centring prior by 13 pp and
-   chance by 16 pp — but is still 56 pp behind the 2014 deep model, before
-   any consideration of the 2023 SOTA.
+3. B3 clears the centring prior by 13 pp and chance by 16 pp. It is still 59 pp
+   behind the 2014 deep model, before any consideration of the 2023 paper.
+   **Later correction:** B3 does not follow the object. Its depth limit has a unit
+   error, so almost the whole table counts as the object. The 17.0 % is also from
+   before the angle fix in Phase 2.
 
 ### Files
 
@@ -261,9 +269,9 @@ Failure decomposition (wrong/100): E3.5={'angle_ok_iou_low': 14, 'iou_ok_angle_w
 
 ## Phase 5 — per-pixel paradigm switch + frontier-LLM head-to-head (2026-05-29)
 
-Object-wise, TEST=folder 03 (n=100). All Phase-5 models RGB-only (depth dropped — 3 prior experiments agree it hurts). Per-pixel target = multi-grasp quality/cos2θ/sin2θ/width maps painted from ALL positives (Morrison 2018); decode argmax→GraspRect→Jiang, the same scorer as the global head. Target painting cached once per dataset (hflip applied on the cached maps) for a ~3.7x epoch speedup.
+Object-wise, TEST=folder 03 (n=100). All Phase-5 models are RGB-only. Three earlier runs with depth scored under the control (0.730). (Later correction: those runs were not fair, because the depth map was not flipped or turned with the photo.) Per-pixel target = multi-grasp quality/cos2θ/sin2θ/width maps painted from ALL positives (Morrison 2018); decode argmax→GraspRect→Jiang, the same scorer as the global head. Target painting cached once per dataset (hflip applied on the cached maps) for a ~3.7x epoch speedup.
 
-**The Phase-4 plan predicted per-pixel would attack the localisation ceiling and approach Redmon (0.849). It did the opposite — the paradigm collapsed below the global regressor.**
+**The Phase-4 plan predicted that a per-pixel model would get close to Redmon (0.849). Mine scored lower than the global regressor, but the test was not fair (see below the table).**
 
 | Experiment | Paradigm | Pretrained | Accuracy | Median IoU | Median angle err | Params |
 |---|---|---|---:|---:|---:|---:|
@@ -273,9 +281,9 @@ Object-wise, TEST=folder 03 (n=100). All Phase-5 models RGB-only (depth dropped 
 | GGCNN-v2 | per-pixel maps | no | 0.000 | 0.000 | 40.6° | 119K |
 | *P4 tuned champion (ref)* | global 6-vec | yes | *0.780* | *0.445* | *5.6°* | *11.2M* |
 
-Clean paradigm isolation: ResNet18-FCN shares the exact pretrained backbone of the global regressor and changes ONLY the output head — per-pixel maps score **0.420 vs the global head's 0.690** (−0.27). Per-pixel loses with everything else held equal.
+ResNet18-FCN starts from the same pretrained backbone as the global regressor. It scored **0.420 and the global one 0.690**. **Later correction:** this test was not fair. `decode_grasp_map` draws every per-pixel grasp 62.5 px tall in the photo, and the labels are about 24 px. The global model picks its own height. The epochs, learning rate and weight decay were different too (30, 1e-3 and 1e-4 against 35, 1.2e-3 and 2.61e-4). Published per-pixel networks do much better on Cornell (GR-ConvNet 0.966, Zhang & Sun 0.978, both object-wise). I have not scored mine again yet.
 
-GG-CNN rescue test: the identical Phase-2 `GGCNNTiny` that scored 0.0, now on 4× data (785) + proper multi-grasp targets, still scores **0.000**. The Phase-2 zero was the paradigm-without-pretraining on a small set, not just data starvation.
+GG-CNN rescue test: the identical Phase-2 `GGCNNTiny` that scored 0.0, now on 4× data (785) + proper multi-grasp targets, still scores **0.000**. So the Phase-2 zero was not just data starvation. I do not know the cause yet. The GG-CNN paper mentions no pretraining, so missing pretraining does not explain it.
 
 **Ablation (Δ vs the corresponding full model):**
 
@@ -285,15 +293,15 @@ GG-CNN rescue test: the identical Phase-2 `GGCNNTiny` that scored 0.0, now on 4�
 | GGCNN-v2: multi-grasp targets (→ single blob) | 0.040 | +0.040 |
 | GRConvNet-lite: skip connection | 0.060 | +0.060 |
 
-Pretraining is the dominant lever (4th time in this project). The per-pixel decoder has no ImageNet equivalent, so the paradigm forfeits the project's strongest lever in its decoder.
+ImageNet weights helped in the one test that isolates them (0.420 with, 0.190 without). Multi-grasp targets and the skip connection did not help. Both runs scored a little higher without them (four and six photos).
 
-Failure decomposition (wrong/100): ResNet18-FCN={'angle_ok_iou_low': 39, 'iou_ok_angle_wrong': 8, 'both_wrong': 11}, global control={'angle_ok_iou_low': 8, 'iou_ok_angle_wrong': 9, 'both_wrong': 14}. Counterintuitively the per-pixel model — sold as "predict *where* to grasp" — has 39 localisation failures vs the global head's 8.
+Failure decomposition (wrong/100): ResNet18-FCN={'angle_ok_iou_low': 39, 'iou_ok_angle_wrong': 8, 'both_wrong': 11}, global control={'angle_ok_iou_low': 8, 'iou_ok_angle_wrong': 9, 'both_wrong': 14}. The per-pixel model has 39 misses with the right angle and too little overlap, against 8 for the global one. The wrong box height explains part of that.
 
-GT-roundtrip output-resolution ceiling: 56²→0.90, 112²→0.99, 218²→1.00 (justifies the 112² map resolution; not the binding constraint).
+GT-roundtrip output-resolution ceiling: 56²→0.90, 112²→0.99, 218²→1.00 (justifies the 112² map resolution; not the binding constraint). The median IoU of those perfect maps is only 0.393, 0.441 and 0.459, because of the wrong box height.
 
-**Frontier-LLM head-to-head** (n=40 stratified folder-03 sample, same indices for all; grasp scored by the identical Jiang metric):
+**Frontier-LLM head-to-head** (n=40 random folder-03 sample, same indices for all; grasp scored by the identical Jiang metric):
 
-| Model | Accuracy | Median IoU | Parse rate | Latency/img | Cost/1k |
+| Model | Accuracy | Median IoU | Parse rate | Latency/img | Est. cost/1k |
 |---|---:|---:|---:|---:|---:|
 | Custom: Global ResNet18 | 0.75 | 0.395 | 1.00 | 0.017 s | $0.00 |
 | codex / gpt-5.5 | 0.75 | 0.419 | 1.00 | 41.0 s | $50.00 |
@@ -301,4 +309,4 @@ GT-roundtrip output-resolution ceiling: 56²→0.90, 112²→0.99, 218²→1.00 
 | claude / opus | 0.25 | 0.000 | 1.00 | 16.6 s | $22.50 |
 | claude / haiku | 0.15 | 0.000 | 1.00 | 18.1 s | $1.50 |
 
-GPT-5.5 *ties* the custom CNN on grasp accuracy (0.75) and even edges it on median IoU (0.419 vs 0.395) — but at ~2,400× the latency and ~50,000× the cost. Both Claude models fail the spatial task (median IoU 0.000 — they get the gripper angle right but cannot localise the grasp to IoU>0.25). Latency includes CLI startup overhead; the cost math reflects equivalent direct-API usage. (Custom n=40 subset numbers run above the full-folder-03 figures, 0.75 vs 0.69 / 0.50 vs 0.42, due to sampling variance on the 40-image subset.)
+GPT-5.5 *ties* the custom CNN on grasp accuracy (0.75) and even edges it on median IoU (0.419 vs 0.395). But it is ~2,400× slower and costs far more (I estimate about $50 per 1,000 calls, against almost nothing). The CNN here is the Phase 5 control. The Phase 4 model that ships gets 28 of the same 40 right (0.70). Claude Opus scored 0.25, but part of that is my test. On 15 of the 40 photos it seems to answer as if the photo were half the size. The prompt asks for counterclockwise angles and the scorer reads them as clockwise, and that can change GPT-5.5's score too. Neither fault explains Haiku's 0.15. I have not scored the answers again yet. Latency includes CLI startup overhead; the cost math reflects equivalent direct-API usage. (Custom n=40 subset numbers run above the full-folder-03 figures, 0.75 vs 0.69 / 0.50 vs 0.42, due to sampling variance on the 40-image subset.)

@@ -1,11 +1,11 @@
 experiment,split,accuracy,median_iou,median_angle_err_deg,inference_ms,train_seconds,n_test
-PUBLISHED: Bilateral_Cao_2023_image_wise,object/image-wise (full Cornell),0.994,,,,,
-PUBLISHED: Bilateral_Cao_2023_object_wise,object/image-wise (full Cornell),0.978,,,,,
+PUBLISHED: Bilateral_Zhang_Sun_2023_image_wise,object/image-wise (full Cornell),0.994,,,,,
+PUBLISHED: Bilateral_Zhang_Sun_2023_object_wise,object/image-wise (full Cornell),0.978,,,,,
 PUBLISHED: Redmon_Angelova_2015_object_wise,object/image-wise (full Cornell),0.849,,,,,
 PUBLISHED: Redmon_Angelova_2015_image_wise,object/image-wise (full Cornell),0.844,,,,,
 E3.5_all_knobs,object-wise,0.77,0.40360010506562716,4.912155043829683,27.664649486541748,352.8591060638428,100.0
-PUBLISHED: Lenz_2014_image_wise,object/image-wise (full Cornell),0.756,,,,,
-PUBLISHED: Lenz_2014_object_wise,object/image-wise (full Cornell),0.739,,,,,
+PUBLISHED: Lenz_2014_object_wise,object/image-wise (full Cornell),0.756,,,,,
+PUBLISHED: Lenz_2014_image_wise,object/image-wise (full Cornell),0.739,,,,,
 PUBLISHED: GGCNN_Morrison_2018,object/image-wise (full Cornell),0.73,,,,,
 E3.1_full_data,object-wise,0.73,0.40530937436644265,10.47558932861417,28.21223020553589,318.9967591762543,100.0
 E3.4_multi_pos,object-wise,0.73,0.42843309941430896,5.3791984970066125,23.255269527435303,298.7432930469513,100.0

@@ -2,9 +2,10 @@
 
 A thin, importable layer over the research modules (``cornell``,
 ``dataset``) that the Phase-6 production scripts (train / evaluate / predict /
-app) all share. Keeping this in one place means the inference preprocessing is
-*guaranteed* identical to the training preprocessing — the single most common
-source of train/serve skew.
+app) all share. evaluate, predict and the app give the model the same input,
+because they all use ``preprocess_image``. That input is plain RGB. The shipped
+model was trained with depth in the blue channel, so its training input was
+different (see 6.1 in reports/day6_phase6_report.md).
 
 Public surface:
     load_config(path)                     -> dict
@@ -56,8 +57,9 @@ def load_cornell(root: Union[str, Path]) -> list[CornellSample]:
 def object_wise_split(
     samples: list[CornellSample], test_object_ids: Sequence[int]
 ) -> tuple[list[CornellSample], list[CornellSample]]:
-    """Split by Cornell object/folder id — the held-out objects never appear in
-    train, so the test signal measures generalisation to unseen objects."""
+    """Split by Cornell folder number, which the loader uses as the object id.
+    No photo from a held-out folder is used in train. For folder 03, one object is
+    on both sides: a large spoon, photos 0399 to 0402."""
     test_set = set(test_object_ids)
     train, test = [], []
     for s in samples:

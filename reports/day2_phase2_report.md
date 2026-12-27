@@ -15,7 +15,7 @@ specific question:
 | Pair | Holding constant | Varying | The question |
 |---|---|---|---|
 | M1 vs M2 | regression head, conv-net shape | from-scratch vs ImageNet-pretrained | does transfer matter on 200 images? |
-| M2 vs M3 | ResNet-18 backbone | continuous sin/cos angle vs 18-way classification | Redmon 2015's discretisation choice — does it hold in 2026? |
+| M2 vs M3 | ResNet-18 backbone | continuous sin/cos angle vs 18-way classification | do 18 angle classes beat the sine and cosine output that Redmon 2015 used? |
 | M2 vs M4 | regression vs per-pixel argmax | direct 6-D output vs quality-map argmax | which paradigm wins at this scale? |
 | M2 vs M5 | regression head | convolutional vs transformer backbone | does ViT inductive bias help on small-data grasping? |
 | M1 (floor) vs every pretrained | nothing | everything | does pretraining buy more than 5 pp? |
@@ -23,15 +23,18 @@ specific question:
 ## Research & References
 
 1. **Redmon & Angelova, ICRA 2015** — *Real-Time Grasp Detection Using
-   Convolutional Neural Networks*. Single-shot CNN, 84.9 % object-wise. The
-   M1 (TinyRedmonCNN) recreates their from-scratch AlexNet-shape architecture.
-   M3 (Hybrid head) tests their original choice to *discretise* the grasp
-   angle into 18 bins instead of regressing it.
+   Convolutional Neural Networks*. Single-shot CNN, 84.9 % object-wise. (Their
+   best model, MultiGrasp, gets 87.1 %.) It predicts six numbers: the box, plus
+   the sine and cosine of twice the angle. M1 and M2 use the same six outputs.
+   M1 (TinyRedmonCNN) follows their AlexNet shape at a smaller size. They
+   pretrained on ImageNet. M1 starts from random weights. The 18 angle bins in
+   M3 (Hybrid head) are my own test. Their paper has no angle classifier.
 2. **Morrison et al., RSS 2018** — *Closing the Loop for Robotic Grasping
-   (GG-CNN)*. Per-pixel grasp quality + angle map; 73 % accuracy on Cornell
-   at <20 ms. M4 (GGCNNTiny) reproduces this paradigm at much smaller scale
-   (119 k params, no skip connections) to ask whether the per-pixel
-   formulation beats global regression when training data is scarce.
+   (GG-CNN)*. Per-pixel grasp quality + angle map at <20 ms. On Cornell it
+   scores 73 % image-wise and 69 % object-wise (from the same authors' 2019
+   journal paper). M4 (GGCNNTiny) reproduces this paradigm at much smaller scale
+   (119 k params, no skip connections) to ask whether the per-pixel formulation
+   beats global regression when training data is scarce.
 3. **He et al., CVPR 2016** — ResNet. Modern ImageNet-pretrained backbones
    are the obvious upgrade over Redmon's AlexNet shape; M2 tests how much
    that buys on Cornell-200.
@@ -39,16 +42,15 @@ specific question:
    training from scratch on 200 images is *explicitly* not the recommended
    recipe. M5 tests it anyway, because (a) the dataset constraint is real,
    and (b) the failure mode (if it fails) is informative.
-5. **Kumra et al., 2022** — GR-ConvNet v2 reports ~96 % on Cornell with a
-   modern encoder-decoder. Outside today's scope but a Phase-3 reference.
+5. **Kumra et al., 2022.** GR-ConvNet v2 reports 98.8 % image-wise and 97.7 %
+   object-wise on Cornell with a modern encoder-decoder. Outside today's scope
+   but a Phase-3 reference.
 
-**How research influenced today's experiments:** Redmon & Angelova's
-angle-discretisation choice (5) is one of the longest-standing design
-decisions in deep-learning grasp detection; almost every Cornell paper since
-either copies it or replaces it without doing the head-to-head. Today's M2
-vs M3 comparison *is* that head-to-head on the same backbone, same data,
-same metric. The hypothesis going in was that discretisation would win
-(narrower per-class problem) — the result inverted that.
+**How research influenced today's experiments:** Redmon & Angelova (1) predict the
+angle as a sine and a cosine. The other way is to sort the angle into classes.
+Today's M2 vs M3 comparison puts the two side by side on the same backbone, same
+data, same metric. The hypothesis going in was that classes would win
+(narrower per-class problem). They lost by 42 points.
 
 ## Dataset
 
@@ -86,10 +88,10 @@ augmentation only. MSE on 6-vec output.
 Training time 126.8 s (3.2 s/epoch) on MPS.
 
 **Interpretation:** Clears B3 by 18 pp — the from-scratch CNN finds a useful
-signal that the depth-antipodal heuristic doesn't, even on 200 images. But
-27 pp short of the published Redmon number, which is exactly the gap we'd
-expect from training on 200 images instead of 885. Phase 3 will close this
-by 3×ing the training data.
+signal that the depth-antipodal heuristic doesn't, even on 200 images. But it is
+50 pp short of the published Redmon number (84.9 %). They trained on about 700
+photos per fold and started from ImageNet weights. M1 had 200 photos and random
+weights. Phase 3 will work on the data part by 3×ing the training data.
 
 ### Experiment 2.2 — M2 ResNet-18 Regressor (ImageNet pretrained)
 
@@ -104,7 +106,9 @@ the backbone is pretrained), cosine schedule, 40 epochs, batch 16.
 **Result:** **55.0 %** accuracy — the champion. Median IoU 0.293. Median
 angle err **6.1°**. Training 170.8 s, inference 19.1 ms/image.
 
-**Interpretation:** +20 pp over M1, confirming the transfer hypothesis. The
+**Interpretation:** 20 points over M1. M2 starts from ImageNet weights, but it is also a
+bigger, different network with a lower learning rate, so I cannot say all 20 points came
+from the weights. The
 median angle error of 6.1° is well below the Jiang 30° threshold — angle is
 no longer the bottleneck; the 45 % of failures are dominated by "angle ok,
 IoU too low" (27 %) and "both wrong" (10 %). **Localisation is the next
@@ -112,7 +116,7 @@ unlock for Phase 3.**
 
 ### Experiment 2.3 — M3 ResNet-18 Hybrid head (4-D reg + 18-way CE)
 
-**Hypothesis:** Discretising the angle into 18 bins (Redmon's choice) should
+**Hypothesis:** Discretising the angle into 18 bins should
 *help* — each bin has a sharper target than a noisy continuous value, and
 classification losses tend to be more stable than regression on small
 datasets. Expected M3 > M2 by 3–5 pp.
@@ -133,13 +137,16 @@ the actual grasp position. The cross-entropy loss term dominated the AdamW
 gradient direction on a tiny dataset (200 images / 18 bins = 11 examples per
 bin), and the 4-D regression branch received no useful signal.
 
-This is the *post-worthy result*. Redmon & Angelova trained the angle and
-regression heads in separate stages (their paper, section 4); we trained
-them jointly with `loss_reg + 1.0 * loss_ce`. With careful re-weighting
-(probably 0.01–0.1× CE) M3 might match or beat M2, but the naïve joint
-training catastrophically fails. **A 13-year-old design choice that
-everyone copies doesn't survive a head-to-head against the simpler
-alternative.**
+This is the *post-worthy result*. I trained the two heads together with
+`loss_reg + 1.0 * loss_ce`. With careful re-weighting (probably 0.01 to 0.1× CE)
+M3 might match or beat M2. I have not tested that. The naïve joint training
+fails badly. **The simpler design won: one head that predicts the sine and cosine
+of twice the angle. It is the design Redmon & Angelova used in 2015.**
+
+This is one run, so it does not rule out angle classes. Chu et al. 2018 [8] put a
+classifier with 19 angle classes next to box regression and report 96.1 %
+object-wise on Cornell. In their own ablation, adding the classifier takes the
+object-wise score from 86.0 % to 89.3 %.
 
 ### Experiment 2.4 — M4 GGCNNTiny (per-pixel quality + angle + width maps)
 
@@ -166,7 +173,8 @@ are 0, and BCE/MSE with no class balancing optimises trivially by predicting
 0 everywhere. Phase 3 needs (a) class-balanced loss, (b) skip connections to
 preserve spatial structure, or (c) a wider target σ. Documenting as a
 *negative finding*: a from-scratch tiny per-pixel model is not the right
-shape for Cornell-200.
+shape for Cornell-200. **Later correction:** `ggcnn_decode` also draws every grasp
+62.5 px tall, and the labels are about 24 px. So this score was not a fair test.
 
 ### Experiment 2.5 — M5 TinyViT (from-scratch, patch16, 6 layers)
 
@@ -179,7 +187,7 @@ dim 192, MLP ratio 2.0. 1.97 M params. Same training setup as M1 (AdamW
 lr=1e-3, 40 epochs, batch 16).
 
 **Result:** **47.0 %** accuracy. Median IoU **0.364** (best of any model).
-Median angle err **36.8°** (worst of any learned model). Training 165.5 s.
+Median angle err **36.8°** (only M4 is worse, at 44.0°). Training 165.5 s.
 
 **Interpretation:** The numbers are far better than the "ViTs need 14 M
 images" framing predicts. *And* the failure mode is structurally different
@@ -220,31 +228,35 @@ dual failure modes on grasp detection*. Phase 3 will test whether a hybrid
 | B1 random | 1 | 35 | 0 | 64 |
 | M4 GGCNNTiny | 0 | 41 | 0 | 59 |
 
+This table only looks at the label with the most overlap. On 6 of the 38 M5 photos another label
+matched, so those 6 count as correct. That leaves 32 of its 53 misses.
+
 ## Key Findings
 
-1. **Headline — Redmon's 2015 angle-as-classification head is dominated by
-   continuous sin/cos regression by 42 accuracy points on the same backbone.**
+1. **Headline: my 18-way angle classification head loses to sin/cos regression
+   by 42 accuracy points on the same backbone.**
    M2 = 55 %, M3 = 13 %. The CE loss on 11 examples-per-bin (200 images / 18
    bins) crushes the regression head's gradient and the model never learns
    to localise. The lesson: joint multi-task loss training on tiny grasping
    datasets requires very careful weighting — and the *unified* sin/cos
-   representation sidesteps the problem entirely.
+   representation sidesteps the problem entirely. Redmon & Angelova already used
+   that representation in 2015.
 
-2. **ImageNet pretraining is worth +20 pp on 200 images.** M2 (pretrained)
-   vs M1 (from scratch, same regression head) = 55 % vs 35 %. This is a
-   bigger transfer effect than I expected on a domain where ImageNet
-   classes have little to do with the target task.
+2. **M2 scored 20 points more than M1 (55 % against 35 %).** M2 starts from
+   ImageNet weights, but it is also a bigger, different network with a lower
+   learning rate. So I cannot say all 20 points came from the weights.
 
 3. **ViTs and CNNs fail in opposite directions.** M5 TinyViT has the highest
-   median IoU but the worst angle error — 38 % "IoU ok, angle wrong" vs the
-   CNN's 8 %. The Phase-1 framing "localisation is the bottleneck" survives
-   for CNNs but **inverts for transformers** at this scale.
+   median IoU but a high angle error (36.8°). 32 of its 53 misses have
+   enough overlap and the wrong angle, against 8 of 45 for M2. The Phase-1 framing
+   "localisation is the bottleneck" survives for CNNs but **inverts for
+   transformers** at this scale.
 
-4. **Phase-1's bottleneck hypothesis is upheld for the champion.** Even
-   M2 at 55 % accuracy spends 27 % of its failures in "angle ok, IoU too
-   low". The CV-to-CNN gap (B3 17 % → M2 55 %) closed mostly the
-   "both wrong" bucket (50 % → 10 %); the localisation-bottleneck bucket
-   shrank only modestly (31 % → 27 %). Phase 3's lever is unchanged.
+4. **Phase-1's bottleneck hypothesis is upheld for the champion.** On 27 of the
+   100 test photos M2 gets the angle right and overlaps too little. That is 27
+   of its 45 misses. The CV-to-CNN gap (B3 17 % → M2 55 %) closed mostly the
+   "both wrong" bucket (50 % → 10 %); the localisation-bottleneck bucket shrank
+   only modestly (31 % → 27 %). Phase 3's lever is unchanged.
 
 5. **Tiny per-pixel quality maps (M4) do not transfer from GG-CNN to
    Cornell-200.** Output collapsed to near-uniform values; root cause is
@@ -276,7 +288,7 @@ dual failure modes on grasp detection*. Phase 3 will test whether a hybrid
 
 **M5 (TinyViT) failure modes (53 % of test set):**
 
-- **IoU ok, angle wrong (38 %):** patch16 tokenisation gives the
+- **IoU ok, angle wrong (32 %):** patch16 tokenisation gives the
   attention layers a 14×14 grid of tokens (one per 16² pixel patch). The
   centroid is recoverable from coarse tokens; the orientation requires
   *intra-patch* gradient information that the ViT throws away. Phase 3 hybrid
@@ -335,7 +347,8 @@ cost-per-1k metrics.
 - [4] Dosovitskiy, A. et al. *An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale.* ICLR 2021. arXiv:2010.11929.
 - [5] Kumra, S., Joshi, S., Sahin, F. *GR-ConvNet v2: A Real-Time Multi-Grasp Detection Network.* 2022, PMC9415764.
 - [6] Lenz, I., Lee, H., Saxena, A. *Deep Learning for Detecting Robotic Grasps.* IJRR 2014.
-- [7] Cao, Z. et al. *Bilateral Cross-Modal Fusion Network for Robot Grasp Detection.* PMC10057080, 2023.
+- [7] Zhang, Q., Sun, X. *Bilateral Cross-Modal Fusion Network for Robot Grasp Detection.* Sensors 23(6):3340, 2023. PMC10057080.
+- [8] Chu, F.-J., Xu, R., Vela, P. A. *Real-world Multi-object, Multi-grasp Detection.* 2018. arXiv:1802.00520. (Added in December 2026.)
 
 ## Code Changes
 

@@ -3,7 +3,7 @@
 Sends a Cornell RGB image to a frontier model via its local CLI and asks for a
 single parallel-plate grasp rectangle, parsed to ``(cx, cy, w, h, angle_deg)``
 in the 640×480 frame. Mirrors the proven Fraud-Detection ``mark_phase5``
-pattern: deterministic stratified sample, append-only JSON cache (idempotent /
+pattern: fixed random sample, append-only JSON cache (idempotent /
 resumable), CLI invocation + defensive parsing + latency timing. Metric scoring
 (Jiang IoU>0.25 ∧ angle<30°) is done by the *notebook* using ``cornell.py`` so
 the LLM and the custom CNN are scored on identical indices with identical code.
@@ -22,6 +22,10 @@ import subprocess
 import time
 from pathlib import Path
 
+# Known bug: this prompt asks for counterclockwise angles. The scorer passes them to
+# make_rect, which turns a positive angle clockwise on the screen (y points down). So a
+# tilted answer can be scored at the wrong angle. The saved answers have not been scored
+# again yet.
 PROMPT = (
     "You are a robotic grasp-detection expert. The image is a 640x480 RGB photo "
     "of object(s) on a table. Predict the single best parallel-plate gripper grasp.\n"
@@ -36,7 +40,7 @@ PROMPT = (
 # Representative 2026 per-call cost (USD). A 640x480 image is ~1.2-1.4k vision
 # tokens; prompt ~150 in, ~10 out. Codex carries agent overhead (~14k tok/call
 # observed). Timing in the harness includes CLI startup; the cost math reflects
-# equivalent direct-API usage.
+# equivalent direct-API usage. These are estimates set by hand, not measured.
 COST_PER_CALL_USD = {
     "claude/opus": 0.0225,    # $15/MTok in, $75/MTok out @ ~1.45k in / 10 out
     "claude/haiku": 0.0015,   # $1/MTok in,  $5/MTok out
